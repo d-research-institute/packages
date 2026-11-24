@@ -453,6 +453,39 @@ NS_INLINE CGFloat radiansToDegrees(CGFloat radians) {
     NSLog(@"[VideoPlayer] Rate changed to: %f, isPlaying: %@", player.rate,
           _isPlaying ? @"YES" : @"NO");
 
+#if TARGET_OS_IOS
+    // While Picture in Picture is active, the system's Picture in Picture controls play and pause
+    // the AVPlayer directly, bypassing play/pause and the remote command handlers. Treat such a
+    // rate change as the user's intent: adopt it as the playing state and always tell Dart, even
+    // in the background. Otherwise the next updatePlayingState (e.g. when buffering state
+    // changes) would force the player back to the stale state, which makes the Picture in
+    // Picture controls look unresponsive.
+    //
+    // A rate of 0 is not always the user's intent, though: automaticallyWaitsToMinimizeStalling
+    // is NO, so a stall also drops the rate to 0, and so does replacing the current item. Those
+    // must keep isPlaying as it is so that playback resumes once the item can play again.
+    if (_isPictureInPictureActive && _isInitialized && !_pendingDataSourceReplacement) {
+      BOOL nowPlaying = player.rate > 0;
+      if (nowPlaying != _isPlaying) {
+        AVPlayerItem *item = player.currentItem;
+        BOOL looksLikeStall =
+            !nowPlaying && (item == nil || item.status != AVPlayerItemStatusReadyToPlay ||
+                            item.isPlaybackBufferEmpty || !item.isPlaybackLikelyToKeepUp);
+        if (!looksLikeStall) {
+          NSLog(@"[VideoPlayer] Picture in Picture: adopting rate change as playing state: %@",
+                nowPlaying ? @"YES" : @"NO");
+          _isPlaying = nowPlaying;
+          if (_isRemoteCommandCenterConfigured) {
+            [self updateNowPlayingInfo];
+          }
+          [self.eventListener videoPlayerDidSetPlaying:nowPlaying];
+          return;
+        }
+        NSLog(@"[VideoPlayer] Picture in Picture: rate dropped to 0 by a stall, keeping isPlaying");
+      }
+    }
+#endif
+
     // If rate becomes 0 while we think we're playing, check the reason
     if (player.rate == 0 && _isPlaying) {
       NSLog(@"[VideoPlayer] WARNING: Playback stopped while isPlaying=YES");
