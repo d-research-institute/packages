@@ -1278,6 +1278,13 @@ NS_INLINE CGFloat radiansToDegrees(CGFloat radians) {
 
 - (void)stopPictureInPicture:(FlutterError *_Nullable *_Nonnull)error {
   if (_pictureInPictureController.isPictureInPictureActive || _isPictureInPictureStarting) {
+    // The app ends the session to keep watching in the app, the same as when the user taps the
+    // "return to app" button: do not let the pause the system applies while the session stops
+    // become the playing state (see the rate observer).
+    if (_pictureInPictureController.isPictureInPictureActive) {
+      _isRestoringFromPictureInPicture = YES;
+      _didResumeDuringPictureInPictureRestore = NO;
+    }
     [_pictureInPictureController stopPictureInPicture];
     NSLog(@"[VideoPlayer] Picture in Picture stop requested");
   }
