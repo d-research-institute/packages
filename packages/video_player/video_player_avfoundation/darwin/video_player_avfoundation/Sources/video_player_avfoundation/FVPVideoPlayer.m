@@ -91,6 +91,11 @@ static NSDictionary<NSString *, NSValue *> *FVPGetPlayerItemObservations(void) {
   AVPictureInPictureController *_pictureInPictureController;
   // Whether Picture in Picture should start automatically when the app enters the background.
   BOOL _pictureInPictureAutoEnterEnabled;
+  // Whether the user asked to return to the app from the Picture in Picture window and the
+  // session has not finished stopping yet.
+  BOOL _isRestoringFromPictureInPicture;
+  // Whether playback was already resumed once during the current restore (see the rate observer).
+  BOOL _didResumeDuringPictureInPictureRestore;
   // Whether RemoteCommandCenter has been configured.
   BOOL _isRemoteCommandCenterConfigured;
   // Current metadata for Now Playing Info.
@@ -464,6 +469,26 @@ NS_INLINE CGFloat radiansToDegrees(CGFloat radians) {
     // A rate of 0 is not always the user's intent, though: automaticallyWaitsToMinimizeStalling
     // is NO, so a stall also drops the rate to 0, and so does replacing the current item. Those
     // must keep isPlaying as it is so that playback resumes once the item can play again.
+    //
+    // Nor is it while returning to the app from the Picture in Picture window: when the layer
+    // that hosted the session is no longer on screen (the app replaced its player view while
+    // Picture in Picture was active), the system pauses the player as the session stops. The
+    // user asked to keep watching in the app, so keep isPlaying and resume: once shortly after
+    // (the app has attached its new player view by then), and again when the session has
+    // stopped.
+    if (_isRestoringFromPictureInPicture && _isInitialized && _isPlaying && player.rate == 0) {
+      NSLog(@"[VideoPlayer] Picture in Picture: rate dropped to 0 while returning to the app, "
+            @"keeping isPlaying");
+      if (!_didResumeDuringPictureInPictureRestore) {
+        _didResumeDuringPictureInPictureRestore = YES;
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+                         [weakSelf resumeAfterPictureInPictureRestoreIfNeeded];
+                       });
+      }
+      return;
+    }
     if (_isPictureInPictureActive && _isInitialized && !_pendingDataSourceReplacement) {
       BOOL nowPlaying = player.rate > 0;
       if (nowPlaying != _isPlaying) {
@@ -1270,6 +1295,8 @@ NS_INLINE CGFloat radiansToDegrees(CGFloat radians) {
     (AVPictureInPictureController *)pictureInPictureController {
   _isPictureInPictureStarting = NO;
   _isPictureInPictureActive = YES;
+  _isRestoringFromPictureInPicture = NO;
+  _didResumeDuringPictureInPictureRestore = NO;
   NSLog(@"[VideoPlayer] Picture in Picture did start");
   if (!_disposed &&
       [self.eventListener respondsToSelector:@selector(videoPlayerDidStartPictureInPicture)]) {
@@ -1298,6 +1325,12 @@ NS_INLINE CGFloat radiansToDegrees(CGFloat radians) {
   _isPictureInPictureStarting = NO;
   _isPictureInPictureActive = NO;
   NSLog(@"[VideoPlayer] Picture in Picture did stop");
+  if (_isRestoringFromPictureInPicture) {
+    // The system may have paused the player while the session was stopping.
+    [self resumeAfterPictureInPictureRestoreIfNeeded];
+    _isRestoringFromPictureInPicture = NO;
+    _didResumeDuringPictureInPictureRestore = NO;
+  }
   if (!_disposed &&
       [self.eventListener respondsToSelector:@selector(videoPlayerDidStopPictureInPicture)]) {
     [self.eventListener videoPlayerDidStopPictureInPicture];
@@ -1306,10 +1339,24 @@ NS_INLINE CGFloat radiansToDegrees(CGFloat radians) {
   [self ensurePictureInPictureController];
 }
 
+/// Re-applies the playing state if the system paused the player while returning to the app from
+/// the Picture in Picture window.
+- (void)resumeAfterPictureInPictureRestoreIfNeeded {
+  if (_disposed || !_isRestoringFromPictureInPicture || !_isInitialized || !_isPlaying) {
+    return;
+  }
+  if (_player.rate == 0) {
+    NSLog(@"[VideoPlayer] Picture in Picture: resuming playback after returning to the app");
+    [self updatePlayingState];
+  }
+}
+
 - (void)pictureInPictureController:(AVPictureInPictureController *)pictureInPictureController
     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:
         (void (^)(BOOL restored))completionHandler {
   NSLog(@"[VideoPlayer] Picture in Picture requested user interface restore");
+  _isRestoringFromPictureInPicture = YES;
+  _didResumeDuringPictureInPictureRestore = NO;
   if (!_disposed &&
       [self.eventListener respondsToSelector:@selector
                           (videoPlayerDidRequestPictureInPictureUserInterfaceRestore)]) {
