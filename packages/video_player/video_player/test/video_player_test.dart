@@ -1357,6 +1357,28 @@ void main() {
 
       await tester.runAsync(controller.dispose);
     });
+
+    test('completes when the controller is disposed while waiting', () async {
+      final controller = VideoPlayerController.networkUrl(_localhostUri);
+      await controller.initialize();
+      fakeVideoPlayerPlatform.holdReplaceEvent = true;
+
+      var completed = false;
+      final Future<void> replace = controller
+          .replaceDataSource(
+            DataSource(
+              sourceType: DataSourceType.network,
+              uri: 'https://x/y.mp4',
+            ),
+          )
+          .then((_) => completed = true);
+      await Future<void>.delayed(Duration.zero);
+      expect(completed, isFalse);
+
+      await controller.dispose();
+      await replace.timeout(const Duration(seconds: 1));
+      expect(completed, isTrue);
+    });
   });
 
   group('DurationRange', () {
@@ -1878,6 +1900,9 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   final List<DataSource> replacedDataSources = <DataSource>[];
   bool forceReplaceError = false;
 
+  /// When true, replaceDataSource does not report the new media as ready.
+  bool holdReplaceEvent = false;
+
   @override
   Future<bool> isPictureInPictureSupported(int playerId) async {
     calls.add('isPictureInPictureSupported');
@@ -1909,6 +1934,9 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
     calls.add('replaceDataSource');
     replacedDataSources.add(dataSource);
     final StreamController<VideoEvent> stream = streams[playerId]!;
+    if (holdReplaceEvent) {
+      return;
+    }
     if (forceReplaceError) {
       stream.addError(
         PlatformException(code: 'VideoError', message: 'replace failed'),

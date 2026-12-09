@@ -652,6 +652,15 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
       return;
     }
 
+    // A replaceDataSource call that is still waiting for the new media can no
+    // longer be resolved by an event once the event subscription is cancelled
+    // below. Resolve it now so that callers awaiting it do not hang.
+    final Completer<void>? pendingReplace = _replaceDataSourceCompleter;
+    _replaceDataSourceCompleter = null;
+    if (pendingReplace != null && !pendingReplace.isCompleted) {
+      pendingReplace.complete();
+    }
+
     if (_creatingCompleter != null) {
       await _creatingCompleter!.future;
       if (!_isDisposed) {
@@ -1033,7 +1042,11 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
   /// playback speed) is preserved; position is reset to zero.
   ///
   /// The returned future completes once the new media is ready to play, and
-  /// completes with an error if it fails to load. [dataSource],
+  /// completes with an error if it fails to load. It also completes (without
+  /// an error) when a newer call supersedes this one or when this controller
+  /// is disposed while waiting, so callers that continue afterwards should
+  /// check that the controller is still the one they intend to use.
+  /// [dataSource],
   /// [dataSourceType], [httpHeaders], [formatHint] and [package] are updated
   /// to describe the new media.
   ///
