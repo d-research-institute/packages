@@ -1158,13 +1158,36 @@ NS_INLINE CGFloat radiansToDegrees(CGFloat radians) {
   [self ensurePictureInPictureController];
 }
 
+/// Whether this player should currently own a Picture in Picture controller.
+///
+/// The system starts Picture in Picture on its own when the app moves to the background while a
+/// player layer that it considers full screen (for example one spanning the width of the screen)
+/// is playing, regardless of `canStartPictureInPictureAutomaticallyFromInline`. The only way to
+/// prevent that is to not have a controller at all. So the controller only exists while Picture in
+/// Picture is enabled (see `setPictureInPictureAutoEnterEnabled:error:`) or while a session is
+/// active or starting.
+- (BOOL)wantsPictureInPictureController {
+  return _pictureInPictureAutoEnterEnabled || _isPictureInPictureActive ||
+         _isPictureInPictureStarting;
+}
+
 /// Returns the Picture in Picture controller for the current layer, creating it if needed.
 ///
-/// Returns nil when Picture in Picture is unsupported for this player, or when no layer has been
-/// attached yet. While a Picture in Picture session is active or starting, the existing controller
-/// is kept even if a different layer has since been attached; it is rebound once the session ends.
+/// Returns nil when Picture in Picture is unsupported for this player, when it is disabled, or
+/// when no layer has been attached yet. While a Picture in Picture session is active or starting,
+/// the existing controller is kept even if a different layer has since been attached; it is
+/// rebound once the session ends. When Picture in Picture is disabled and no session is active,
+/// an existing controller is released.
 - (nullable AVPictureInPictureController *)ensurePictureInPictureController {
   if (_disposed || ![self supportsPictureInPicture]) {
+    return nil;
+  }
+  if (![self wantsPictureInPictureController]) {
+    if (_pictureInPictureController) {
+      _pictureInPictureController.delegate = nil;
+      _pictureInPictureController = nil;
+      NSLog(@"[VideoPlayer] Picture in Picture controller released (disabled)");
+    }
     return nil;
   }
   AVPlayerLayer *layer = _pictureInPictureLayer;
@@ -1197,6 +1220,8 @@ NS_INLINE CGFloat radiansToDegrees(CGFloat radians) {
   return @([self supportsPictureInPicture]);
 }
 
+// Also enables or disables Picture in Picture for this player as a whole: while disabled, no
+// controller is kept, so neither the system nor `startPictureInPicture:` can start a session.
 - (void)setPictureInPictureAutoEnterEnabled:(BOOL)autoEnterEnabled
                                       error:(FlutterError *_Nullable *_Nonnull)error {
   _pictureInPictureAutoEnterEnabled = autoEnterEnabled;
@@ -1209,8 +1234,8 @@ NS_INLINE CGFloat radiansToDegrees(CGFloat radians) {
 - (nullable NSNumber *)startPictureInPicture:(FlutterError *_Nullable *_Nonnull)error {
   AVPictureInPictureController *controller = [self ensurePictureInPictureController];
   if (!controller) {
-    NSLog(
-        @"[VideoPlayer] Picture in Picture unavailable (unsupported or no player layer attached)");
+    NSLog(@"[VideoPlayer] Picture in Picture unavailable (unsupported, disabled, or no player "
+          @"layer attached)");
     return @NO;
   }
   if (controller.isPictureInPictureActive) {
