@@ -133,6 +133,15 @@ static NSDictionary<NSString *, NSValue *> *FVPGetPlayerItemObservations(void) {
     _player.automaticallyWaitsToMinimizeStalling = NO;
   }
 
+  // Ask the system to keep playing video in the background (for example while the screen is
+  // locked) even when the player is still attached to its layer. While waiting to see whether
+  // Picture in Picture starts, the layer stays attached for a short grace period; with the default
+  // policy, playback stopped right after that period when the screen was locked.
+  if (@available(iOS 15.0, *)) {
+    _player.audiovisualBackgroundPlaybackPolicy =
+        AVPlayerAudiovisualBackgroundPlaybackPolicyContinuesIfPossible;
+  }
+
   // NOTE: Audio session is NOT configured here to avoid showing RemoteCommandCenter at app startup.
   // Audio session will be configured in setupAudioSessionForPlayback when playback actually starts.
   // This prevents the audio session from being activated before the user initiates playback.
