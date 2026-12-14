@@ -579,6 +579,10 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
               isPlaying: event.isPlaying,
               isCompleted: false,
             );
+            // The platform is already playing; only restart position polling.
+            if (!_isDisposedOrNotInitialized && !(_timer?.isActive ?? false)) {
+              _startPositionTimer();
+            }
           } else {
             value = value.copyWith(isPlaying: event.isPlaying);
           }
@@ -718,18 +722,7 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
       await _videoPlayerPlatform.play(_playerId);
 
       _timer?.cancel();
-      _timer = Timer.periodic(const Duration(milliseconds: 100), (
-        Timer timer,
-      ) async {
-        if (_isDisposed) {
-          return;
-        }
-        final Duration? newPosition = await position;
-        if (newPosition == null) {
-          return;
-        }
-        _updatePosition(newPosition);
-      });
+      _startPositionTimer();
 
       // This ensures that the correct playback speed is always applied when
       // playing back. This is necessary because we do not set playback speed
@@ -739,6 +732,21 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
       _timer?.cancel();
       await _videoPlayerPlatform.pause(_playerId);
     }
+  }
+
+  void _startPositionTimer() {
+    _timer = Timer.periodic(const Duration(milliseconds: 100), (
+      Timer timer,
+    ) async {
+      if (_isDisposed) {
+        return;
+      }
+      final Duration? newPosition = await position;
+      if (newPosition == null) {
+        return;
+      }
+      _updatePosition(newPosition);
+    });
   }
 
   Future<void> _applyVolume() async {

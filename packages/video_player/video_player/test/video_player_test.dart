@@ -1088,6 +1088,40 @@ void main() {
         await tester.runAsync(controller.dispose);
       });
 
+      testWidgets('external play resumes position polling after an app pause', (
+        WidgetTester tester,
+      ) async {
+        final controller = VideoPlayerController.networkUrl(_localhostUri);
+        try {
+          await controller.initialize();
+          await controller.play();
+          await controller.pause();
+          fakeVideoPlayerPlatform.calls.clear();
+
+          final StreamController<VideoEvent> events =
+              fakeVideoPlayerPlatform.streams[controller.playerId]!;
+          final externalPlay = VideoEvent(
+            eventType: VideoEventType.isPlayingStateUpdate,
+            isPlaying: true,
+          );
+          events.add(externalPlay);
+          await tester.pump();
+          const nativePosition = Duration(milliseconds: 750);
+          fakeVideoPlayerPlatform._positions[controller.playerId] =
+              nativePosition;
+          await tester.pump(const Duration(milliseconds: 50));
+          events.add(externalPlay);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(controller.value.position, nativePosition);
+          await tester.pump(const Duration(milliseconds: 50));
+          // Only the original poll ran; neither event sent another play command.
+          expect(fakeVideoPlayerPlatform.calls, <String>['position']);
+        } finally {
+          await tester.runAsync(controller.dispose);
+        }
+      });
+
       testWidgets('buffering status', (WidgetTester tester) async {
         final controller = VideoPlayerController.networkUrl(_localhostUri);
 
