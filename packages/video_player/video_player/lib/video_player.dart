@@ -585,6 +585,12 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
             }
           } else {
             value = value.copyWith(isPlaying: event.isPlaying);
+            // The platform stopped by itself, so stop polling as pause() does.
+            // Read the position once more to hold where playback stopped.
+            if (_timer?.isActive ?? false) {
+              _timer?.cancel();
+              unawaited(_refreshPosition());
+            }
           }
         case VideoEventType.nextTrackRequested:
           _onNextTrackRequested?.call();
@@ -747,6 +753,17 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
       }
       _updatePosition(newPosition);
     });
+  }
+
+  Future<void> _refreshPosition() async {
+    if (_isDisposed) {
+      return;
+    }
+    final Duration? newPosition = await position;
+    if (newPosition == null || _isDisposed) {
+      return;
+    }
+    _updatePosition(newPosition);
   }
 
   Future<void> _applyVolume() async {

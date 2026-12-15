@@ -1122,6 +1122,53 @@ void main() {
         }
       });
 
+      testWidgets('external pause stops position polling', (
+        WidgetTester tester,
+      ) async {
+        final controller = VideoPlayerController.networkUrl(_localhostUri);
+        try {
+          await controller.initialize();
+          await controller.play();
+          const stoppedAt = Duration(milliseconds: 750);
+          fakeVideoPlayerPlatform._positions[controller.playerId] = stoppedAt;
+          fakeVideoPlayerPlatform.calls.clear();
+
+          final StreamController<VideoEvent> events =
+              fakeVideoPlayerPlatform.streams[controller.playerId]!;
+          final externalPause = VideoEvent(
+            eventType: VideoEventType.isPlayingStateUpdate,
+            isPlaying: false,
+          );
+          events.add(externalPause);
+          await tester.pump();
+          expect(controller.value.isPlaying, isFalse);
+          // The position where playback stopped is read once.
+          expect(controller.value.position, stoppedAt);
+          expect(fakeVideoPlayerPlatform.calls, <String>['position']);
+
+          // A repeated event does not read again, and polling stays stopped.
+          events.add(externalPause);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 350));
+          expect(fakeVideoPlayerPlatform.calls, <String>['position']);
+
+          // An external play starts polling again.
+          events.add(
+            VideoEvent(
+              eventType: VideoEventType.isPlayingStateUpdate,
+              isPlaying: true,
+            ),
+          );
+          await tester.pump();
+          const resumedAt = Duration(milliseconds: 900);
+          fakeVideoPlayerPlatform._positions[controller.playerId] = resumedAt;
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(controller.value.position, resumedAt);
+        } finally {
+          await tester.runAsync(controller.dispose);
+        }
+      });
+
       testWidgets('buffering status', (WidgetTester tester) async {
         final controller = VideoPlayerController.networkUrl(_localhostUri);
 
