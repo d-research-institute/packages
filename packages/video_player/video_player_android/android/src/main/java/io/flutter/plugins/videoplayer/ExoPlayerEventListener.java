@@ -5,6 +5,7 @@
 package io.flutter.plugins.videoplayer;
 
 import androidx.annotation.NonNull;
+import androidx.media3.common.C;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -87,5 +88,25 @@ public abstract class ExoPlayerEventListener implements Player.Listener {
   @Override
   public void onIsPlayingChanged(boolean isPlaying) {
     events.onIsPlayingStateUpdate(isPlaying);
+  }
+
+  @Override
+  public void onPositionDiscontinuity(
+      @NonNull Player.PositionInfo oldPosition,
+      @NonNull Player.PositionInfo newPosition,
+      @Player.DiscontinuityReason int reason) {
+    // Dart only polls the position while playing, so a seek made outside the app while paused
+    // (e.g. from the media notification) would otherwise go unnoticed until playback resumes.
+    if (reason != Player.DISCONTINUITY_REASON_SEEK
+        && reason != Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+      return;
+    }
+    // Live streams have no fixed duration to report, and their position is not polled for
+    // resuming either.
+    long duration = exoPlayer.getDuration();
+    if (duration == C.TIME_UNSET || exoPlayer.isCurrentMediaItemLive()) {
+      return;
+    }
+    events.onPositionUpdate(newPosition.positionMs, duration, exoPlayer.isPlaying());
   }
 }

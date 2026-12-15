@@ -72,6 +72,7 @@ final class VideoPlayerEventCallbacks implements VideoPlayerCallbacks {
     eventSink.success(new PreviousTrackRequestedEvent(0L));
   }
 
+  @Override
   public void onPositionUpdate(long position, long duration, boolean isPlaying) {
     eventSink.success(new PositionUpdateEvent(position, duration, isPlaying));
   }

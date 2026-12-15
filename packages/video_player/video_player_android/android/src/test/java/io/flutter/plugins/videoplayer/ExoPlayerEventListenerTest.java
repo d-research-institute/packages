@@ -8,7 +8,9 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
+import androidx.media3.common.C;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -101,6 +103,52 @@ public final class ExoPlayerEventListenerTest {
 
     verify(mockExoPlayer).seekToDefaultPosition();
     verify(mockExoPlayer).prepare();
+    verifyNoInteractions(mockCallbacks);
+  }
+
+  private static Player.PositionInfo positionInfo(long positionMs) {
+    return new Player.PositionInfo(null, 0, null, null, 0, positionMs, positionMs, -1, -1);
+  }
+
+  @Test
+  public void onPositionDiscontinuitySeekSendsPositionUpdate() {
+    when(mockExoPlayer.getDuration()).thenReturn(60000L);
+    when(mockExoPlayer.isCurrentMediaItemLive()).thenReturn(false);
+    when(mockExoPlayer.isPlaying()).thenReturn(false);
+
+    eventListener.onPositionDiscontinuity(
+        positionInfo(1000), positionInfo(30000), Player.DISCONTINUITY_REASON_SEEK);
+
+    verify(mockCallbacks).onPositionUpdate(30000L, 60000L, false);
+    verifyNoMoreInteractions(mockCallbacks);
+  }
+
+  @Test
+  public void onPositionDiscontinuityNotASeekSendsNothing() {
+    eventListener.onPositionDiscontinuity(
+        positionInfo(1000), positionInfo(0), Player.DISCONTINUITY_REASON_AUTO_TRANSITION);
+
+    verifyNoInteractions(mockCallbacks);
+  }
+
+  @Test
+  public void onPositionDiscontinuitySeekOnLiveSendsNothing() {
+    when(mockExoPlayer.getDuration()).thenReturn(60000L);
+    when(mockExoPlayer.isCurrentMediaItemLive()).thenReturn(true);
+
+    eventListener.onPositionDiscontinuity(
+        positionInfo(1000), positionInfo(30000), Player.DISCONTINUITY_REASON_SEEK);
+
+    verifyNoInteractions(mockCallbacks);
+  }
+
+  @Test
+  public void onPositionDiscontinuitySeekWithUnknownDurationSendsNothing() {
+    when(mockExoPlayer.getDuration()).thenReturn(C.TIME_UNSET);
+
+    eventListener.onPositionDiscontinuity(
+        positionInfo(1000), positionInfo(30000), Player.DISCONTINUITY_REASON_SEEK);
+
     verifyNoInteractions(mockCallbacks);
   }
 
