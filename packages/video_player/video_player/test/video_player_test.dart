@@ -1116,7 +1116,42 @@ void main() {
           expect(controller.value.position, nativePosition);
           await tester.pump(const Duration(milliseconds: 50));
           // Only the original poll ran; neither event sent another play command.
-          expect(fakeVideoPlayerPlatform.calls, <String>['position']);
+          // The speed is sent once, as play() does after starting playback.
+          expect(fakeVideoPlayerPlatform.calls, <String>[
+            'setPlaybackSpeed',
+            'position',
+          ]);
+        } finally {
+          await tester.runAsync(controller.dispose);
+        }
+      });
+
+      testWidgets('external play sends the speed set while paused', (
+        WidgetTester tester,
+      ) async {
+        final controller = VideoPlayerController.networkUrl(_localhostUri);
+        try {
+          await controller.initialize();
+          await controller.play();
+          await controller.pause();
+          fakeVideoPlayerPlatform.calls.clear();
+
+          // Not sent while paused (it would start playback on iOS).
+          await controller.setPlaybackSpeed(1.5);
+          expect(fakeVideoPlayerPlatform.calls, isEmpty);
+
+          fakeVideoPlayerPlatform.streams[controller.playerId]!.add(
+            VideoEvent(
+              eventType: VideoEventType.isPlayingStateUpdate,
+              isPlaying: true,
+            ),
+          );
+          await tester.pump();
+          expect(fakeVideoPlayerPlatform.calls, <String>['setPlaybackSpeed']);
+          expect(
+            fakeVideoPlayerPlatform.playbackSpeeds[controller.playerId],
+            1.5,
+          );
         } finally {
           await tester.runAsync(controller.dispose);
         }
@@ -1846,6 +1881,7 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   bool forceInitError = false;
   int nextPlayerId = 0;
   final Map<int, Duration> _positions = <int, Duration>{};
+  final Map<int, double> playbackSpeeds = <int, double>{};
   final Map<int, VideoPlayerWebOptions> webOptions =
       <int, VideoPlayerWebOptions>{};
 
@@ -1951,6 +1987,7 @@ class FakeVideoPlayerPlatform extends VideoPlayerPlatform {
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {
     calls.add('setPlaybackSpeed');
+    playbackSpeeds[playerId] = speed;
   }
 
   @override
