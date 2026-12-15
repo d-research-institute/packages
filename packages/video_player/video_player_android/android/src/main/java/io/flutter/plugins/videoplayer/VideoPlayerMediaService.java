@@ -483,16 +483,15 @@ public class VideoPlayerMediaService extends MediaSessionService {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        // A sticky restart cannot restore the in-process player. Do not require isPlaying:
-        // the app can request the service while preparing or switching tracks.
-        Player player = currentPlayer;
-        if (intent == null || player == null || player.getMediaItemCount() == 0) {
-            Log.d(TAG, "Stopping service without playback on restart or empty start");
+        // A sticky restart cannot restore the in-process player.
+        if (intent == null) {
+            Log.d(TAG, "Stopping service on sticky restart");
             stopSelf(startId);
             return START_NOT_STICKY;
         }
 
-        // Promote promptly for every startForegroundService call, including track changes.
+        // Satisfy startForegroundService even if the player was cleared before delivery.
+        Player player = currentPlayer;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification notification = buildCurrentNotification();
             try {
@@ -508,11 +507,18 @@ public class VideoPlayerMediaService extends MediaSessionService {
                     throw e;
                 }
                 Log.w(TAG, "Foreground start denied by background restrictions");
-                if (!player.isPlaying()) {
+                if (player == null || !player.isPlaying()) {
                     stopSelf(startId);
                     return START_NOT_STICKY;
                 }
             }
+        }
+
+        // A player preparing a track may not be playing yet, but still needs the service.
+        if (player == null || player.getMediaItemCount() == 0) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf(startId);
+            return START_NOT_STICKY;
         }
 
         if (mediaSession == null) {

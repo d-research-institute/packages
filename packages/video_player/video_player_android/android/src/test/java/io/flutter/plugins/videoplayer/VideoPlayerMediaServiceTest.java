@@ -53,26 +53,41 @@ public class VideoPlayerMediaServiceTest {
   @Test
   public void nullRestartStopsWithoutPromotionEvenWithPlayer() {
     setUpMedia();
-    assertStopsWithoutPromotion(null);
+    assertEquals(Service.START_NOT_STICKY, service.onStartCommand(null, 0, 7));
+    assertEquals(7, shadowOf(service).getStopSelfId());
+    assertEquals(0, shadowOf(service).getLastForegroundNotificationId());
+    assertNull(shadowOf(service).getLastForegroundNotification());
   }
 
   @Test
-  public void missingPlayerStopsWithoutPromotion() {
+  public void missingPlayerPromotesBeforeStopping() {
     controller.create();
-    assertStopsWithoutPromotion(new Intent());
+    assertPromotesBeforeStopping();
   }
 
   @Test
-  public void emptyPlayerStopsWithoutPromotion() {
+  public void emptyPlayerPromotesBeforeStopping() {
     VideoPlayerMediaService.setPlayer(player);
     controller.create();
-    assertStopsWithoutPromotion(new Intent());
+    assertPromotesBeforeStopping();
   }
 
-  private void assertStopsWithoutPromotion(Intent intent) {
-    assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent, 0, 7));
-    assertEquals(7, shadowOf(service).getStopSelfId());
+  private void assertPromotesBeforeStopping() {
+    assertEquals(Service.START_NOT_STICKY, service.onStartCommand(new Intent(), 0, 7));
+    // Robolectric retains the notification ID even after STOP_FOREGROUND_REMOVE.
+    assertTrue(shadowOf(service).getLastForegroundNotificationId() > 0);
+    assertTrue(shadowOf(service).isForegroundStopped());
     assertNull(shadowOf(service).getLastForegroundNotification());
+    assertEquals(7, shadowOf(service).getStopSelfId());
+  }
+
+  @Test
+  public void deniedStartWithoutPlayerStopsService() {
+    controller.create();
+    shadowOf(service)
+        .setThrowInStartForeground(new ForegroundServiceStartNotAllowedException("denied"));
+    assertEquals(Service.START_NOT_STICKY, service.onStartCommand(new Intent(), 0, 8));
+    assertEquals(8, shadowOf(service).getStopSelfId());
   }
 
   private void setUpMedia() {
