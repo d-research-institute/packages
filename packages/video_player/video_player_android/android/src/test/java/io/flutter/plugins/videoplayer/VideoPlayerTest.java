@@ -127,6 +127,42 @@ public final class VideoPlayerTest {
   }
 
   @Test
+  public void pausesWhenAudioBecomesNoisy() {
+    VideoPlayer videoPlayer = createVideoPlayer();
+
+    verify(mockExoPlayer).setHandleAudioBecomingNoisy(true);
+
+    videoPlayer.dispose();
+  }
+
+  @Test
+  public void playPreparesAgainWhenIdle() {
+    VideoPlayer videoPlayer = createVideoPlayer();
+    when(mockExoPlayer.getPlaybackState()).thenReturn(Player.STATE_IDLE);
+
+    videoPlayer.play();
+
+    // Once when created, and once more because the player was idle.
+    verify(mockExoPlayer, times(2)).prepare();
+    verify(mockExoPlayer).play();
+
+    videoPlayer.dispose();
+  }
+
+  @Test
+  public void playDoesNotPrepareAgainWhenNotIdle() {
+    VideoPlayer videoPlayer = createVideoPlayer();
+    when(mockExoPlayer.getPlaybackState()).thenReturn(Player.STATE_READY);
+
+    videoPlayer.play();
+
+    verify(mockExoPlayer).prepare();
+    verify(mockExoPlayer).play();
+
+    videoPlayer.dispose();
+  }
+
+  @Test
   public void togglesLoopingEnablesAndDisablesRepeatMode() {
     VideoPlayer videoPlayer = createVideoPlayer();
 
