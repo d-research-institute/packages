@@ -98,6 +98,11 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
 
   @Override
   public void play() {
+    // A stop from outside the app (e.g. the stop key of a Bluetooth device, through the media
+    // session) leaves the player idle, and an idle player does not play until it is prepared again.
+    if (exoPlayer.getPlaybackState() == Player.STATE_IDLE) {
+      exoPlayer.prepare();
+    }
     exoPlayer.play();
   }
 
