@@ -77,6 +77,9 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
     exoPlayer.prepare();
     exoPlayer.addListener(createExoPlayerEventListener(exoPlayer, surfaceProducer));
     setAudioAttributes(exoPlayer, options.mixWithOthers);
+    // Pause instead of continuing on the device speaker when headphones are unplugged or
+    // disconnected.
+    exoPlayer.setHandleAudioBecomingNoisy(true);
   }
 
   public void setDisposeHandler(@Nullable DisposeHandler handler) {

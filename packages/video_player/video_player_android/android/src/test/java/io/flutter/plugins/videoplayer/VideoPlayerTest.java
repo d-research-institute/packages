@@ -127,6 +127,15 @@ public final class VideoPlayerTest {
   }
 
   @Test
+  public void pausesWhenAudioBecomesNoisy() {
+    VideoPlayer videoPlayer = createVideoPlayer();
+
+    verify(mockExoPlayer).setHandleAudioBecomingNoisy(true);
+
+    videoPlayer.dispose();
+  }
+
+  @Test
   public void togglesLoopingEnablesAndDisablesRepeatMode() {
     VideoPlayer videoPlayer = createVideoPlayer();
 
