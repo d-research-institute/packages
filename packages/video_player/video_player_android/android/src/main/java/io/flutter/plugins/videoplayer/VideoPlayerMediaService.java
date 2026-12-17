@@ -4,6 +4,7 @@
 
 package io.flutter.plugins.videoplayer;
 
+import android.app.ForegroundServiceStartNotAllowedException;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -21,6 +22,7 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
+import androidx.annotation.RequiresApi;
 import androidx.core.app.NotificationCompat;
 import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.Player;
@@ -71,7 +73,6 @@ public class VideoPlayerMediaService extends MediaSessionService {
     private static boolean isLiveStream = false;
 
     private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
-    private boolean isForegroundStarted = false;
 
     // Position update timer for background playback
     private android.os.Handler positionUpdateHandler;
@@ -163,20 +164,7 @@ public class VideoPlayerMediaService extends MediaSessionService {
             registerReceiver(actionReceiver, filter);
         }
 
-        // Must call startForeground immediately in onCreate when started via startForegroundService
-        // Android requires this within a few seconds or the app will crash
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification notification = buildCurrentNotification();
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification,
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            } else {
-                startForeground(NOTIFICATION_ID, notification);
-            }
-            isForegroundStarted = true;
-            Log.d(TAG, "Started foreground in onCreate");
-        }
-
+        // A controller can bind without starting playback. Promote only on a playback start.
         Log.d(TAG, "VideoPlayerMediaService created");
     }
 
@@ -495,26 +483,55 @@ public class VideoPlayerMediaService extends MediaSessionService {
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        // Each startForegroundService() call requires a corresponding startForeground() call.
-        // onCreate() only runs on first creation, so subsequent startForegroundService() calls
-        // (e.g., video switching, Media3 framework restarts) only trigger onStartCommand().
-        // We must call startForeground() here to avoid ForegroundServiceDidNotStartInTimeException.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification notification = buildCurrentNotification();
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification,
-                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            } else {
-                startForeground(NOTIFICATION_ID, notification);
-            }
-            isForegroundStarted = true;
-            Log.d(TAG, "startForeground called in onStartCommand");
+        // A sticky restart cannot restore the in-process player.
+        if (intent == null) {
+            Log.d(TAG, "Stopping service on sticky restart");
+            stopSelf(startId);
+            return START_NOT_STICKY;
         }
 
-        if (currentPlayer != null && mediaSession == null) {
-            updateSession(currentPlayer);
+        // Satisfy startForegroundService even if the player was cleared before delivery.
+        Player player = currentPlayer;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification notification = buildCurrentNotification();
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIFICATION_ID, notification,
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                } else {
+                    startForeground(NOTIFICATION_ID, notification);
+                }
+                Log.d(TAG, "startForeground called in onStartCommand");
+            } catch (IllegalStateException e) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !Api31.isStartNotAllowed(e)) {
+                    throw e;
+                }
+                Log.w(TAG, "Foreground start denied by background restrictions");
+                if (player == null || !player.isPlaying()) {
+                    stopSelf(startId);
+                    return START_NOT_STICKY;
+                }
+            }
+        }
+
+        // A player preparing a track may not be playing yet, but still needs the service.
+        if (player == null || player.getMediaItemCount() == 0) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+
+        if (mediaSession == null) {
+            updateSession(player);
         }
         return super.onStartCommand(intent, flags, startId);
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private static final class Api31 {
+        static boolean isStartNotAllowed(IllegalStateException exception) {
+            return exception instanceof ForegroundServiceStartNotAllowedException;
+        }
     }
 
     @Override
