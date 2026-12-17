@@ -579,9 +579,12 @@ class VideoPlayerController extends ValueNotifier<VideoPlayerValue> {
               isPlaying: event.isPlaying,
               isCompleted: false,
             );
-            // The platform is already playing; only restart position polling.
+            // The platform is already playing, so do what play() does after
+            // starting playback: restart position polling, and send the
+            // playback speed, which is not sent while paused.
             if (!_isDisposedOrNotInitialized && !(_timer?.isActive ?? false)) {
               _startPositionTimer();
+              unawaited(_applyPlaybackSpeed());
             }
           } else {
             value = value.copyWith(isPlaying: event.isPlaying);

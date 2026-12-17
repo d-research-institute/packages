@@ -24,4 +24,6 @@ public interface VideoPlayerCallbacks {
   void onError(@NonNull String code, @Nullable String message, @Nullable Object details);
 
   void onIsPlayingStateUpdate(boolean isPlaying);
+
+  void onPositionUpdate(long position, long duration, boolean isPlaying);
 }
