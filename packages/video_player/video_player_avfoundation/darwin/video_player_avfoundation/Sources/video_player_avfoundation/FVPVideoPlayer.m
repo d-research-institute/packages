@@ -863,6 +863,11 @@ NS_INLINE CGFloat radiansToDegrees(CGFloat radians) {
   if (_isPlaying && _player.rate == 0) {
     NSLog(@"[VideoPlayer] Player was stopped externally, syncing state to paused");
     _isPlaying = NO;
+    // A stop in the background is not reported to Dart when it happens (see the rate observer),
+    // so Dart still believes it is playing. Report it now so that the app's controls match.
+    if (!_disposed) {
+      [self.eventListener videoPlayerDidSetPlaying:NO];
+    }
   }
 
   // Only update playing state if we're actually playing
